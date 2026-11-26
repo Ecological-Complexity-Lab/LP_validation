@@ -147,11 +147,16 @@ base <- theme_classic(base_size = 10) +
         axis.line = element_line(colour = "grey40", linewidth = 0.3),
         axis.ticks = element_line(colour = "grey40", linewidth = 0.3))
 
-fig <- ((pa + pb) & base) +
-  plot_layout(guides = "collect") + plot_annotation(tag_levels = "a") &
-  theme(legend.position = "bottom")
-ggsave(file.path(fig_dir, "main_accumulation.pdf"), fig, width = 9.0, height = 3.8)
-ggsave(file.path(fig_dir, "main_accumulation.png"), fig, width = 9.0, height = 3.8, dpi = 300)
+## main_base_posterior.R sources this script for pa and pb when it composes the
+## three-panel figure, and sets the flag so that this two-panel one is left
+## alone. Run directly, the flag is absent and the figure is written as before.
+if (!exists("SOURCED_FOR_PANELS")) {
+  fig <- ((pa + pb) & base) +
+    plot_layout(guides = "collect") + plot_annotation(tag_levels = "a") &
+    theme(legend.position = "bottom")
+  ggsave(file.path(fig_dir, "main_accumulation.pdf"), fig, width = 9.0, height = 3.8)
+  ggsave(file.path(fig_dir, "main_accumulation.png"), fig, width = 9.0, height = 3.8, dpi = 300)
+}
 
 cat(sprintf("kappa = %.3f\n", kap))
 print(round(100 * data.frame(R = Rs, pm = P[,"possibly missing"],
