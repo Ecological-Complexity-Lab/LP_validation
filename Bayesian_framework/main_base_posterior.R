@@ -176,6 +176,15 @@ dev_pdf   <- function() pdf(NULL)
 dev_png   <- function() png(tempfile(fileext = ".png"), width = 9, height = 6.4,
                             units = "in", res = 300)
 
+## A plot's legend on its own, to be placed as a grob. The guide box ggplot
+## leaves empty is a zeroGrob, so the populated one is the one taken.
+guide_grob <- function(p) {
+  g <- ggplotGrob(p)
+  i <- grep("^guide-box", g$layout$name)
+  i <- i[!vapply(g$grobs[i], inherits, logical(1), "zeroGrob")][1]
+  g$grobs[[i]]
+}
+
 ## Width a plot reserves left of its plotting area: margin, axis title and
 ## tick labels.
 left_pad <- function(p) {
@@ -226,12 +235,14 @@ if (STANDALONE) {
   p_b <- pa + base + labs(tag = "b")
   p_c <- pb + base + labs(tag = "c")
 
-  ## The legend of (b) and (c) is collected inside the right column alone.
-  ## Collected at the outer level it would take (a)'s legend out of its panel
-  ## too, since patchwork gathers a legend placed inside a panel like any
-  ## other. Panel (c) draws no legend of its own, its scales carrying
-  ## guide = "none" in main_accumulation.R, so the one legend of the pair is
-  ## (b)'s and nothing of (c)'s is lost by collecting there. In the two-panel
+  ## The legend of (b) and (c) is lifted out of (b) as a grob and set in the
+  ## fourth quarter. Collecting it instead would take (a)'s legend out of its
+  ## panel too, since patchwork gathers a legend placed inside a panel like any
+  ## other; collecting it inside a right column of its own avoids that but
+  ## leaves (a) and (b) different heights, each column splitting its own
+  ## height and only the column under (a) paying for (c)'s axis. Panel (c)
+  ## draws no legend of its own, its scales carrying guide = "none" in
+  ## main_accumulation.R, so (b)'s is the one legend of the pair. In the two-panel
   ## figure that legend is one row with its title at the left, which is far
   ## wider than a quarter of this figure, so the four categories are stacked
   ## under the title here. `base` sets a legend that runs along the foot of a
@@ -239,9 +250,8 @@ if (STANDALONE) {
   ## takes the 10 pt of the panels' axis titles for its own title, and 9 pt,
   ## just under it, for the categories. The bold face `base` gives the keys is
   ## kept, since only the size is set here.
-  ## patchwork centres a collected legend in its area and ignores
-  ## legend.justification there, so the legend is drawn towards (c) by padding
-  ## its box on the right: centred, it moves left by half of what is added.
+  ## The grob is centred in its quarter, so the legend is drawn towards (c) by
+  ## padding its box on the right: it moves left by half of what is added.
   leg <- list(
     guides(colour   = guide_legend(ncol = 1, title.position = "top"),
            linetype = guide_legend(ncol = 1, title.position = "top")),
@@ -260,12 +270,13 @@ if (STANDALONE) {
   W <- 9.0; H <- 6.4
   stem <- "main_accumulation_base"
 
+  ## One grid of four, not two columns of two: the panels of a row share it, so
+  ## (a) and (b) are the same height and their axes sit level.
   compose <- function() {
     m <- label_room() - (left_pad(p_c) - 5.5)
-    col1 <- (p_a + theme(plot.margin = margin(5.5, 12, 5.5,
-                                              5.5 + max(0, m)))) / p_c
-    col2 <- ((p_b + leg) / guide_area()) + plot_layout(guides = "collect")
-    col1 | col2
+    p_am <- p_a + theme(plot.margin = margin(5.5, 12, 5.5, 5.5 + max(0, m)))
+    (p_am | (p_b + theme(legend.position = "none"))) /
+      (p_c | wrap_elements(full = guide_grob(p_b + leg)))
   }
 }
 
