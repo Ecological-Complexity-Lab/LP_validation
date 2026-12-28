@@ -24,7 +24,7 @@ SAVE_FIG <- c(
   per_plant     = FALSE,   # Section 11  per-species dots and heatmaps
   plant         = FALSE,   # Section 11  the chosen plants, one figure each
   leakage       = FALSE,   # Section 12  category leakage networks
-  zoom_panels   = FALSE,   # Section 13  manuscript panels, and anchors.tex
+  zoom_panels   = TRUE,   # Section 13  manuscript panels, and anchors.tex
   main_fig3     = FALSE    # Section 14  main-text Fig. 3 on the fitted rates
 )
 
@@ -2639,10 +2639,11 @@ fig_row_strip <- function(aspect = NULL) {
   # asterisks at FIG_CATEGORY's own scope, as make_map does
   d$cam_mark <- cam_at_scope(d, FIG_CATEGORY) == 1
 
-  hi <- unname(CATEGORY_COLOUR[FIG_CATEGORY])
+  hi   <- unname(CATEGORY_COLOUR[FIG_CATEGORY])
   # the lowest posterior on show is the focal link's, so the gradient opens on
   # a tint rather than white and leaves no cell blank
-  lo <- colorRampPalette(c("white", hi))(100)[35]
+  lo   <- colorRampPalette(c("white", hi))(100)[35]
+  vals <- sort(unique(d$conf))
 
   p <- ggplot(d, aes(pollinator, plant, fill = conf)) +
     geom_tile(colour = "black", linewidth = 0.4) +
@@ -2650,10 +2651,12 @@ fig_row_strip <- function(aspect = NULL) {
     # up with a column for column
     scale_x_discrete(drop = FALSE) +
     # scaled over the cells on show, not the row or the map, so they use the
-    # whole gradient (0.302-0.355, three values)
-    scale_fill_gradient(low = lo, high = hi, limits = range(d$conf),
+    # whole gradient, and labelled with the few values they take (three here)
+    scale_fill_gradient(low = lo, high = hi, limits = range(vals),
+                        breaks = if (length(vals) <= 4) vals else waiver(),
+                        labels = if (length(vals) <= 4) sprintf("%.3f", vals) else waiver(),
                         name = sprintf("P(%s)", FIG_CATEGORY)) +
-    # the default bar is taller than the file, which pushes the title off it
+    # long enough to read as a gradient, with the three values beside it
     guides(fill = guide_colourbar(barwidth = unit(6, "pt"),
                                   barheight = unit(34, "pt"))) +
     geom_text(data = filter(d, cam_mark),
@@ -2667,7 +2670,13 @@ fig_row_strip <- function(aspect = NULL) {
           legend.title = element_text(size = 7, face = "bold"),
           legend.text  = element_text(size = 6),
           legend.key.width = unit(6, "pt"),
-          plot.margin  = margin(4, 4, 2, 4))
+          # the legend is the tallest thing here, and its own padding is what
+          # the lift below has to spend; the sides keep theirs
+          legend.margin    = margin(0, 5.5, 0, 5.5),
+          # the row and the bar are both centred on what the margins leave, so
+          # padding the bottom lifts the pair by half of it, up under the
+          # panel letter. Past about 30 pt the bar's title runs off the top.
+          plot.margin  = margin(4, 4, 28, 4))
   if (!is.null(aspect)) p <- p + theme(aspect.ratio = aspect)
   p
 }
