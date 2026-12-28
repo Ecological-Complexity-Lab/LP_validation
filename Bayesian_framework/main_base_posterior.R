@@ -9,10 +9,11 @@
 ## way.
 ##
 ## Running this script sources main_accumulation.R for its two panels and
-## writes main_accumulation_base: (a) alone on the top row with its legend
-## inside the panel, (b) and (c) below, keeping the shared legend they have in
-## the two-panel figure. main_accumulation.R still writes that two-panel
-## figure when it is run directly.
+## writes main_accumulation_base, a two by two figure: (a) and (b) on the top
+## row, (c) below (a), and the legend the pair shares in the two-panel figure
+## in the fourth quarter. (a) keeps its own legend inside its panel.
+## main_accumulation.R still writes that two-panel figure when it is run
+## directly.
 ## ---------------------------------------------------------------------------
 
 library(ggplot2)
@@ -20,10 +21,12 @@ library(patchwork)
 
 ## Figures are written to Bayesian_framework/bayesian_figures. Resolved here so
 ## the script works whether it is run from the project root or from inside
-## Bayesian_framework/, and the folder is created if it is missing.
+## Bayesian_framework/. The folder is created by save_fig() rather than here,
+## so that a preview of the panel alone writes nothing at all. A preview of the
+## whole figure still creates it, empty: main_accumulation.R does that when it
+## is sourced for its panels.
 fig_dir <- if (dir.exists("Bayesian_framework"))
              file.path("Bayesian_framework", "bayesian_figures") else "bayesian_figures"
-dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 
 ## Carry the mismatch blocks in a legend, which sits in the empty lower right
 ## of the panel, or name them at the right of the panel instead.
@@ -31,6 +34,15 @@ BLOCK_LABELS <- FALSE
 
 ## Save the panel on its own rather than composing the figure.
 STANDALONE <- FALSE
+
+## Draw the figure on the open graphics device and write nothing; save_fig()
+## at the end then writes it when called. The panel is measured on the device
+## it is drawn to, so it is laid out for that one: a device the size the saved
+## figure is given, dev.new(width = 9, height = 6.4, noRStudioGD = TRUE), shows
+## it as it will be saved, while a pane of another shape stretches it, as it
+## would any plot. Preview needs a screen device, so run the script in R rather
+## than through Rscript, which has none and prints to a file instead.
+PREVIEW <- FALSE
 
 ## ---- the simplest form ------------------------------------------------------
 ## One symmetric rate per source: a source errs at the same rate whichever way
@@ -185,19 +197,19 @@ base <- theme_classic(base_size = 10) +
         axis.ticks = element_line(colour = "grey40", linewidth = 0.3))
 
 ## ---- the figure -------------------------------------------------------------
+## Each branch leaves behind compose(), which builds the plot and takes the
+## measurements it needs off the device that is current when it runs, and the
+## size and name that go with it.
 if (STANDALONE) {
-  save_panel <- function(path, open) {
-    m <- on_device(open, label_room)
-    ## The x scale is unexpanded, so the last break sits on the edge of the
-    ## panel and half of its label falls outside; the wider right margin keeps
-    ## it on the page.
-    ggsave(path, p_base + base + p_base_theme +
-             theme(plot.margin = margin(5.5, 12, 5.5, 5.5 + m)),
-           width = 4.2, height = 3.0, dpi = 300)
-  }
-  f <- file.path(fig_dir, "main_base_posterior")
-  save_panel(paste0(f, ".pdf"), dev_pdf)
-  save_panel(paste0(f, ".png"), dev_png)
+  W <- 4.2; H <- 3.0
+  stem <- "main_base_posterior"
+
+  ## The x scale is unexpanded, so the last break sits on the edge of the panel
+  ## and half of its label falls outside; the wider right margin keeps it on
+  ## the page.
+  compose <- function()
+    p_base + base + p_base_theme +
+      theme(plot.margin = margin(5.5, 12, 5.5, 5.5 + label_room()))
 } else {
   ## main_accumulation.R hands over pa and pb without writing its own figure.
   ## The flag is removed afterwards so that running that script later in the
@@ -214,31 +226,64 @@ if (STANDALONE) {
   p_b <- pa + base + labs(tag = "b")
   p_c <- pb + base + labs(tag = "c")
 
-  ## (b) and (c) are composed first and collect their legend at their own
-  ## level, which is what keeps it under them. Guides are not collected at the
-  ## outer level, which is what leaves (a)'s legend inside its panel.
-  p_bc <- (p_b + p_c) + plot_layout(guides = "collect") &
-    theme(legend.position = "bottom")
+  ## The legend of (b) and (c) is collected inside the right column alone.
+  ## Collected at the outer level it would take (a)'s legend out of its panel
+  ## too, since patchwork gathers a legend placed inside a panel like any
+  ## other. Panel (c) draws no legend of its own, its scales carrying
+  ## guide = "none" in main_accumulation.R, so the one legend of the pair is
+  ## (b)'s and nothing of (c)'s is lost by collecting there. In the two-panel
+  ## figure that legend is one row with its title at the left, which is far
+  ## wider than a quarter of this figure, so the four categories are stacked
+  ## under the title here. `base` sets a legend that runs along the foot of a
+  ## figure, where type is kept small; standing in a panel of its own, this one
+  ## takes the 10 pt of the panels' axis titles for its own title, and 9 pt,
+  ## just under it, for the categories. The bold face `base` gives the keys is
+  ## kept, since only the size is set here.
+  ## patchwork centres a collected legend in its area and ignores
+  ## legend.justification there, so the legend is drawn towards (c) by padding
+  ## its box on the right: centred, it moves left by half of what is added.
+  leg <- list(
+    guides(colour   = guide_legend(ncol = 1, title.position = "top"),
+           linetype = guide_legend(ncol = 1, title.position = "top")),
+    theme(legend.title  = element_text(size = 10),
+          legend.text   = element_text(size = 9),
+          legend.margin = margin(0, 90, 0, 0)))
 
-  ## All three panels share the grid's margin, tag, axis-title and axis-text
-  ## columns, so patchwork aligns the y axes of (a) and (b) on its own. Panel
-  ## (a) carries no axis text, and the names it draws in its place reach left
-  ## across those columns; the margin below widens them by what is left over,
-  ## so the names clear the edge of the figure. All three move with it and the
-  ## axes stay aligned.
+  ## (a) and (c) share the grid's margin, tag, axis-title and axis-text
+  ## columns, so patchwork aligns their y axes on its own. Panel (a) carries no
+  ## axis text, and the names it draws in its place reach left across those
+  ## columns; the left margin widens them by what is left over, so the names
+  ## clear the edge of the figure. Both panels move with it and the axes stay
+  ## aligned. The x scale of (a) is unexpanded, so its last break sits on the
+  ## edge of the panel and half of that label falls outside; the right margin
+  ## keeps it clear of panel (b).
   W <- 9.0; H <- 6.4
-  save_fig <- function(path, open) {
-    m <- on_device(open, function() label_room() - (left_pad(p_b) - 5.5))
-    fig <- (p_a + theme(plot.margin = margin(5.5, 5.5, 5.5,
-                                             5.5 + max(0, m)))) + p_bc +
-      plot_layout(design = "A#\nBB", widths = c(1, 1), heights = c(1, 1))
-    ggsave(path, fig, width = W, height = H, dpi = 300)
-  }
+  stem <- "main_accumulation_base"
 
-  f <- file.path(fig_dir, "main_accumulation_base")
-  save_fig(paste0(f, ".pdf"), dev_pdf)
-  save_fig(paste0(f, ".png"), dev_png)
+  compose <- function() {
+    m <- label_room() - (left_pad(p_c) - 5.5)
+    col1 <- (p_a + theme(plot.margin = margin(5.5, 12, 5.5,
+                                              5.5 + max(0, m)))) / p_c
+    col2 <- ((p_b + leg) / guide_area()) + plot_layout(guides = "collect")
+    col1 | col2
+  }
 }
+
+## Writes the pdf and the png, each composed for the device it is written to.
+## Nothing is written until it is called, so with PREVIEW set this is what
+## saves the figure once the preview looks right.
+save_fig <- function() {
+  dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+  f <- file.path(fig_dir, stem)
+  save_one <- function(path, open)
+    ggsave(path, on_device(open, compose), width = W, height = H, dpi = 300)
+  save_one(paste0(f, ".pdf"), dev_pdf)
+  save_one(paste0(f, ".png"), dev_png)
+  invisible(f)
+}
+
+## Drawn on the device that is already open, and measured on it.
+if (PREVIEW) print(compose()) else save_fig()
 
 ## ---- reported values --------------------------------------------------------
 ## Against SI Table tab:worked, which is this panel in numbers.

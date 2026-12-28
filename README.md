@@ -17,7 +17,7 @@ Both ship with a standalone interactive explorer, live at <https://lpguide.ecomp
 
 **Bayesian reading of the link taxonomy.** Accompanies the development of Section Bayesian Inference & Supplementary Information. Figure script, rendered figure, the interactive explorer, and a math/assumptions context doc.
 
-**The evidence accumulation framework in action.** Accompanies Section Empirical Demonstration: the framework applied to plant–pollinator networks at six sites: catrgorisation and prediction scripts, rendered alluvial figure, and the interactive alluvial explorer.
+**The evidence accumulation framework in action.** Accompanies Section Empirical Demonstration: the framework applied to plant–pollinator networks at six sites: categorisation and prediction scripts, rendered alluvial figure, and the interactive alluvial explorer.
 
 # :computer: Code:
 Instructions for running the code and reproducing the results are in the repository Wiki under ["Code"](https://github.com/Ecological-Complexity-Lab/LP_validation/wiki/Code).
