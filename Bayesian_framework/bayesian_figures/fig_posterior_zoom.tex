@@ -26,6 +26,9 @@
 
 \definecolor{fzink}{HTML}{2B2B3A}
 \definecolor{fzband}{HTML}{7B7BB8}
+% the focal link's box: a gold no category uses, so it reads as a mark and not
+% as a class, against the teal cell in a and the dark purple one in d
+\definecolor{fzmark}{HTML}{FFC300}
 
 % \fzat{name}{panel}{fx}{fy}
 % A named point inside a panel node, fx and fy as fractions of the panel
@@ -38,7 +41,7 @@
   panel/.style  = {inner sep = 0pt, outer sep = 0pt},
   letter/.style = {font = \bfseries\Large, anchor = south east, inner sep = 1pt},
   focus/.style  = {draw = fzink, line width = 0.9pt},
-  cell/.style   = {draw = fzink, line width = 1.3pt},
+  cell/.style   = {draw = fzmark, line width = 1.3pt},
   band/.style   = {fill = fzband, fill opacity = 0.16},
   edge/.style   = {draw = fzband, line width = 0.6pt},
   halo/.style   = {draw = white, line width = 2.6pt},

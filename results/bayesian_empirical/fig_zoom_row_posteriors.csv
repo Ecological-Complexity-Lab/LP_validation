@@ -1,0 +1,47 @@
+pollinator,det_category,P,camera,highlighted
+Sphaerophoria sp.,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Acanthiophilus helianthi,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Agromyzidae sp,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Anthomyia confusanea,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Camponotus sp,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Chrysopa viridana,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Crematogaster sp.,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Eristalis tenax,possibly forbidden,0.3550810537513286,TRUE,FALSE
+Lasiommata megera,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Megaselia sp.,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Melanostoma scalare,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Sphenella marginata,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Unknown insect,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Calliphoridae sp.,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Colias crocea,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Gonepterix cleopatra,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Spilostethus pandurus,possibly forbidden,0.3550810537513286,FALSE,FALSE
+Sarcophaga sp.,possibly forbidden,0.3315147576625625,FALSE,FALSE
+Anthomyiidae sp.,possibly forbidden,0.3315147576625625,TRUE,FALSE
+Cheilosia latifrons,possibly forbidden,0.3315147576625625,FALSE,FALSE
+Eumenes dubius,possibly forbidden,0.3315147576625625,TRUE,FALSE
+Mordellistena sp.,possibly forbidden,0.3315147576625625,FALSE,FALSE
+Episyrphus balteatus,possibly forbidden,0.30185601581169497,FALSE,FALSE
+Vanessa atalanta,possibly forbidden,0.30185601581169497,TRUE,FALSE
+Anthophora balearica,possibly forbidden,0.30185601581169497,FALSE,FALSE
+Hydrellia sp,possibly forbidden,0.30185601581169497,FALSE,FALSE
+Meliscaeva auricollis,possibly forbidden,0.30185601581169497,TRUE,TRUE
+Eristalis similis,phantom,0.2665522330862714,TRUE,FALSE
+Dasytes nigroaeneus,locally absent,0.247251405744816,TRUE,FALSE
+Anaspis sp.,locally absent,0.23084163176620598,TRUE,FALSE
+Meligethes sp.,locally absent,0.23084163176620598,TRUE,FALSE
+Hylaeus imparilis,locally absent,0.23084163176620598,TRUE,FALSE
+Lydella nigrescens,locally absent,0.23084163176620598,FALSE,FALSE
+Pyrellia vivida,locally absent,0.21018954251002964,FALSE,FALSE
+Musca domestica,possibly missing,0.1856066766692529,FALSE,FALSE
+Microdiptera sp1.,weakly-supported,0.035952612627182905,FALSE,FALSE
+Stictopleurus abutilon,weakly-supported,0.035952612627182905,FALSE,FALSE
+Autographa gamma,weakly-supported,0.034347984861147846,TRUE,FALSE
+Phthiria cf pulicularia,weakly-supported,0.034347984861147846,FALSE,FALSE
+Vanessa cardui,weakly-supported,0.029511289130212368,TRUE,FALSE
+Macroglossum stellatarum,weakly-supported,0.026245736379024356,TRUE,FALSE
+Exoprosopa cf. bowdeni,model-elusive,0.022434946466707496,TRUE,FALSE
+Podarcis lilfordi,locally unique,0.01866249393230796,TRUE,FALSE
+Ancistrocerus ebusianus,model-elusive,0.01827553215234691,TRUE,FALSE
+Eupeodes corollae,recurrent,0.012995139590575733,TRUE,FALSE
+Lasioglossum sp.,recurrent,0.01035223862419131,TRUE,FALSE

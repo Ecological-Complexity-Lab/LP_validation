@@ -2513,7 +2513,8 @@ FIG_DIR        <- "Bayesian_framework/bayesian_figures/posterior_zoom"
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # Panel sizes in inches, as placed in the layout. Tops are flush, so a is as
-# tall as b, the 0.9 cm gap and d together.
+# tall as b, the 0.9 cm gap and d together. d's width is reset below, to the
+# width that gives it a's cells.
 FIG_SIZE <- list(a = c(3.8, 3.75), b = c(3.4, 2.4), c = c(2.8, 2.4), d = c(5.0, 1.0))
 
 fig_link <- results %>%
@@ -2544,6 +2545,21 @@ fig_row_links %>%
             cam = ifelse(cam, "*", ""),
             link = ifelse(pollinator == FIG_POLLINATOR, "<- highlighted", "")) %>%
   as.data.frame() %>% print(row.names = FALSE)
+
+# --- the same row for the SI ------------------------------------------------
+# Every link panel d shades, with the posterior it is shaded by. camera is a
+# record at this category's scope, applied to every row.
+fig_row_links %>%
+  arrange(desc(conf)) %>%
+  transmute(pollinator, det_category, P = conf, camera = cam,
+            highlighted = pollinator == FIG_POLLINATOR) %>%
+  write_csv(file.path(OUT_DIR, "fig_zoom_row_posteriors.csv"))
+cat(sprintf("\n  written: %s  (%d links, %d %s, %d of those camera-recorded, at %s)\n",
+            file.path(OUT_DIR, "fig_zoom_row_posteriors.csv"),
+            nrow(fig_row_links), sum(fig_row_links$det_category == FIG_CATEGORY),
+            FIG_CATEGORY,
+            sum(fig_row_links$cam & fig_row_links$det_category == FIG_CATEGORY),
+            SCOPE_LABEL[VALIDATION_SCOPE[FIG_CATEGORY]]))
 
 # the Box 2 key: phantom and possibly forbidden split by camera evidence
 DET_COLOUR <- c(
@@ -2603,11 +2619,14 @@ fig_det_map <- function() {
     theme(legend.position = "bottom")      # key under the map, clear of the connectors
 }
 
-# d  the focal plant's row of the category map, on its own. The full map is
-#    unreadable at this size, and the row is what the link belongs to. Same
-#    pollinator order, colour scale, frames and asterisks as make_map, so the
-#    strip reads as a row lifted out of it.
-fig_row_strip <- function() {
+# d  the focal plant's row of the category map, on its own, holding only the
+#    links this category assigns. The full map is unreadable at this size, and
+#    the row is what the link belongs to. Same pollinator order, frames and
+#    asterisks as make_map, and the cells of a, so the strip reads as a row
+#    lifted out of it. The fill is scaled over the cells on show.
+#    aspect: panel height over width, holding the cells to a's shape. The
+#    strip then takes only the height it needs; the rest of the file is white.
+fig_row_strip <- function(aspect = NULL) {
   site_rows <- results %>% filter(run == FIG_RUN, focal_site == richest) %>%
     mutate(conf = .data[[FIG_CATEGORY]])
   pol_levels <- site_rows %>% distinct(pollinator) %>%
@@ -2615,31 +2634,42 @@ fig_row_strip <- function() {
     arrange(desc(deg)) %>% pull(pollinator)
 
   d <- site_rows %>%
-    filter(plant == FIG_PLANT) %>%
+    filter(plant == FIG_PLANT, det_category == FIG_CATEGORY) %>%
     mutate(pollinator = factor(pollinator, levels = pol_levels))
   # asterisks at FIG_CATEGORY's own scope, as make_map does
   d$cam_mark <- cam_at_scope(d, FIG_CATEGORY) == 1
 
-  ggplot(d, aes(pollinator, plant, fill = conf)) +
-    geom_tile(colour = "white") +
-    # the scale spans the whole map, so the strip is shaded as it is there
-    scale_fill_gradient(low = "white", high = unname(CATEGORY_COLOUR[FIG_CATEGORY]),
-                        limits = c(0, max(site_rows$conf)),
+  hi <- unname(CATEGORY_COLOUR[FIG_CATEGORY])
+  # the lowest posterior on show is the focal link's, so the gradient opens on
+  # a tint rather than white and leaves no cell blank
+  lo <- colorRampPalette(c("white", hi))(100)[35]
+
+  p <- ggplot(d, aes(pollinator, plant, fill = conf)) +
+    geom_tile(colour = "black", linewidth = 0.4) +
+    # the pollinators the row drops keep their places, so the strip still lines
+    # up with a column for column
+    scale_x_discrete(drop = FALSE) +
+    # scaled over the cells on show, not the row or the map, so they use the
+    # whole gradient (0.302-0.355, three values)
+    scale_fill_gradient(low = lo, high = hi, limits = range(d$conf),
                         name = sprintf("P(%s)", FIG_CATEGORY)) +
-    geom_tile(data = filter(d, det_category == FIG_CATEGORY), fill = NA,
-              colour = "black", linewidth = 0.4) +
-    geom_text(data = filter(d, cam_mark, det_category == FIG_CATEGORY),
-              aes(label = "*"), colour = "grey20", size = 3.4, vjust = 0.72) +
-    scale_x_discrete(labels = ital) +
+    # the default bar is taller than the file, which pushes the title off it
+    guides(fill = guide_colourbar(barwidth = unit(6, "pt"),
+                                  barheight = unit(34, "pt"))) +
+    geom_text(data = filter(d, cam_mark),
+              aes(label = "*"), colour = "white", size = 3.4, vjust = 0.72) +
     labs(x = NULL, y = NULL) +
     theme_minimal() +
     theme(panel.grid   = element_blank(),
-          axis.text.x  = element_text(size = 4.4, angle = 90, vjust = 0.5, hjust = 1),
+          # as in a, which names no species either
+          axis.text.x  = element_blank(),
           axis.text.y  = element_blank(),
           legend.title = element_text(size = 7, face = "bold"),
           legend.text  = element_text(size = 6),
           legend.key.width = unit(6, "pt"),
           plot.margin  = margin(4, 4, 2, 4))
+  if (!is.null(aspect)) p <- p + theme(aspect.ratio = aspect)
+  p
 }
 
 fig_panels <- list(
@@ -2656,6 +2686,17 @@ fig_panels <- list(
               plot.title = element_text(size = 8)),
   d = fig_row_strip()
 )
+
+# the plotting area in inches
+panel_size <- function(p, size) {
+  b <- panel_box(p, size)
+  c(w = (b[["R"]] - b[["L"]]) * size[1], h = (b[["T"]] - b[["B"]]) * size[2])
+}
+# the panel in cell widths: the expanded range, not the level count. The scale
+# pads by 0.6 of a cell at each end whatever the count, so a holds 12.2 cells
+# down and d, with one row, 2.2.
+axis_span <- function(p, axis)
+  diff(ggplot_build(p)$layout$panel_params[[1]][[paste0(axis, ".range")]])
 
 # where the panel (the plotting area) sits inside the saved file, as fractions
 panel_box <- function(p, size) {
@@ -2686,6 +2727,35 @@ to_file <- function(box, band, axis)
   if (axis == "x") box[["L"]] + band * (box[["R"]] - box[["L"]]) else
                    box[["B"]] + band * (box[["T"]] - box[["B"]])
 
+# --- d's cells are a's cells ------------------------------------------------
+# a is left as it is and d is fitted to it. Same pollinators, so matching a's
+# panel width fixes the cell width; the aspect ratio fixes the height, over a
+# panel that is 2.2 cells tall for the one row. a and d spend different widths
+# outside their panels, so both are measured.
+a_panel <- panel_size(fig_panels$a, FIG_SIZE$a)
+a_cell  <- c(w = a_panel[["w"]] / axis_span(fig_panels$a, "x"),
+             h = a_panel[["h"]] / axis_span(fig_panels$a, "y"))
+d_extra <- FIG_SIZE$d[1] - panel_size(fig_panels$d, FIG_SIZE$d)[["w"]]
+d_span  <- axis_span(fig_panels$d, "y")
+
+fig_panels$d <- fig_row_strip(aspect = a_cell[["h"]] * d_span / a_panel[["w"]])
+FIG_SIZE$d   <- c(a_panel[["w"]] + d_extra, FIG_SIZE$d[2])
+
+d_panel <- panel_size(fig_panels$d, FIG_SIZE$d)
+d_cell  <- c(w = d_panel[["w"]] / axis_span(fig_panels$d, "x"),
+             h = d_panel[["h"]] / d_span)
+cat(sprintf("\n  cells: a %.4f x %.4f in,  d %.4f x %.4f in  (d file %.2f x %.2f)\n",
+            a_cell[["w"]], a_cell[["h"]], d_cell[["w"]], d_cell[["h"]],
+            FIG_SIZE$d[1], FIG_SIZE$d[2]))
+
+# --- the panels as they will be saved, one at a time ------------------------
+# The device gives them its own shape, so proportions are the saved ones only
+# in a device of the size printed here.
+for (k in names(fig_panels)) {
+  cat(sprintf("  panel %s: %.2f x %.2f in\n", k, FIG_SIZE[[k]][1], FIG_SIZE[[k]][2]))
+  print(fig_panels[[k]])
+}
+
 anchors <- list()
 for (k in names(fig_panels)) {
   box <- panel_box(fig_panels[[k]], FIG_SIZE[[k]])
@@ -2707,7 +2777,6 @@ for (k in names(fig_panels)) {
   save_fig("zoom_panels", file.path(FIG_DIR, sprintf("panel_%s.png", k)),
            fig_panels[[k]], width = FIG_SIZE[[k]][1], height = FIG_SIZE[[k]][2],
            dpi = 300, bg = "white")
-  if (interactive()) print(fig_panels[[k]])
 }
 
 # anchors.tex belongs to the panels, so it is written with them and not alone.
