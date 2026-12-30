@@ -20,11 +20,13 @@ SAVE_ALL <- FALSE
 SAVE_FIG <- c(
   maps          = FALSE,   # Section 7   category maps, and the 2 x 2 run panels
   distributions = FALSE,   # Section 8   category distributions, with and without nu
+  camera_box    = FALSE,   # Section 9   posterior by camera outcome
+  camera_odds   = FALSE,   # Section 9   odds of a camera record against posterior
   accumulation  = FALSE,   # Section 10  evidence accumulation
   per_plant     = FALSE,   # Section 11  per-species dots and heatmaps
   plant         = FALSE,   # Section 11  the chosen plants, one figure each
   leakage       = FALSE,   # Section 12  category leakage networks
-  zoom_panels   = TRUE,   # Section 13  manuscript panels, and anchors.tex
+  zoom_panels   = FALSE,   # Section 13  manuscript panels, and anchors.tex
   main_fig3     = FALSE    # Section 14  main-text Fig. 3 on the fitted rates
 )
 
@@ -892,6 +894,20 @@ CATEGORY_COLOUR <- c(
   "possibly forbidden" = "#5E3DA0"    # dark purple     (no-evidence tint)
 )
 
+# the Box 2 key: phantom and possibly forbidden split by camera evidence.
+# Section 9's boxplot and Section 13's panel a both read the split from here.
+DET_COLOUR <- c(
+  "recurrent"                          = "#C05030",
+  "locally unique"                     = "#B0C4DE",
+  "possibly missing"                   = "#DBA040",
+  "phantom — have evidence"            = "#76C7C0",
+  "phantom — no evidence"              = "#D5C8F0",
+  "model-elusive"                      = "#8A3050",
+  "weakly-supported"                   = "#E8A8B8",
+  "locally absent"                     = "#F9C8B0",
+  "possibly forbidden — have evidence" = "#1F7E72",
+  "possibly forbidden — no evidence"   = "#5E3DA0")
+
 # Richest site by SPECIES richness (plants + pollinators), which is the
 # criterion the deterministic script uses. Counting links instead happens to
 # pick the same site here, but the two are different questions.
@@ -1526,6 +1542,61 @@ bind_rows(main_dist$expected %>% mutate(nu = "het"),
 # The second model is the real test: among links whose direct observation was
 # the same, does the posterior still say which ones the cameras find?
 #
+# TWO SAMPLES, TWO QUESTIONS
+# Those fits use every link the scope watched. Across that whole set a low
+# P(category) usually means the link belongs to another category, so what is
+# asked is whether the posterior sorts links in a way the cameras agree with.
+# A second pass fits the same model to one category's own links alone, which is
+# the narrower claim panel d of fig:posterior_zoom makes: among the links the
+# deterministic rule already assigns to the category, do the weaker assignments
+# carry the camera records?
+#
+# WHAT VARIES INSIDE ONE CATEGORY
+# Nothing in the evidence. A deterministic label fixes Y, O_l and n, and R is
+# the same for every link, so the three likelihood factors take one value right
+# across the category and only the prior separates the links. Possibly
+# forbidden fixes Y = 0, O_l = 0 and n = 0, and the run reported here is
+# B-uniform, whose prior is pi_Y = q with pi_l = pi_r = 1/2. Its posterior is
+# therefore a strictly decreasing function of the calibrated model score alone.
+# Under a flat prior it would be one number for every link and no fit would be
+# possible. The within-category odds ratio measures how well the prior orders
+# links the evidence cannot separate.
+#
+# THE MODELS, AS FITTED  (cam_fit_one)
+#
+#     glm(cam_y ~ Ps + O_l,              family = binomial)
+#     glm(cam_y ~ Ps + O_l + focal_site, family = binomial)
+#
+# The first asks whether the posterior predicts a camera record among links
+# whose direct observation is the same, and its odds ratio is the one the
+# verdict and the main text quote. The second adds the site and checks that the
+# first is not a map of where the cameras happened to be. O_l is carried only
+# where it varies: inside one category every link shares it, so the pair there
+# is cam_y ~ Ps and cam_y ~ Ps + focal_site.
+#
+# cam_y is the camera column the scope asks about. Ps is the category's
+# posterior, centred and divided by its standard deviation in the sample being
+# fitted, so exp(b_Ps) is the odds ratio per standard deviation, and the two
+# samples' standard deviations are different numbers.
+#
+# THE POSTERIOR BEING TESTED
+# P(possibly forbidden) is that column of posterior() (Section 4), the category
+# whose signature (z_Y, z_l, z_r) is (0, 0, 0): the model says no, the link was
+# not recorded here, and it was not recorded in the replicates. For each link
+# the function multiplies four factors and normalises:
+#
+#   L_c    = [(1 - eps_Y2) if Y = 0 else eps_Y2]^s     the model
+#            * [(1 - f) if O_l = 0 else f]             this site
+#            * f^n (1 - f)^(R - n)                     the replicates
+#            * (1 - pi_Y)(1 - pi_l)(1 - pi_r)          the prior
+#   P(c|E) = L_c / sum of L over the eight categories
+#
+# eps_Y2 is the model's false-positive rate and f the rate at which an
+# unrealised link is recorded anyway. The replicate factor is the plain
+# binomial rather than the beta-binomial: a z_r = 0 category carries p0 = f and
+# nu = Inf, so link heterogeneity never reaches it. In B-uniform s = 0 leaves
+# the model factor at 1, pi_Y is the calibrated score q, and pi_l = pi_r = 1/2.
+#
 # VARIABLES
 #   camera        outcome, but NOT one column for all eight categories. Each
 #                 category is tested at its own scope (VALIDATION_SCOPE, top of
@@ -1661,7 +1732,8 @@ cam_fit_one <- function(d, k, outcome = "camera") {
   # Returned when no fit is possible: the posterior is constant across the
   # sample, or the camera outcome is. Same columns as a successful fit, so the
   # stacked report can never come out ragged.
-  no_fit <- tibble(OR_adj = NA_real_, lo_adj = NA_real_, hi_adj = NA_real_,
+  no_fit <- tibble(b0 = NA_real_, b_Ps = NA_real_, se_Ps = NA_real_,
+                   OR_adj = NA_real_, lo_adj = NA_real_, hi_adj = NA_real_,
                    p_adj = NA_real_, OR_adj_site = NA_real_, p_adj_site = NA_real_,
                    pr_avg = NA_real_, pr_1sd = NA_real_)
   if (dplyr::n_distinct(round(d$P, 9)) < 2) return(no_fit)
@@ -1674,8 +1746,13 @@ cam_fit_one <- function(d, k, outcome = "camera") {
   # rather than refitted. A model without covariates is not reported: the
   # categories are defined partly BY O_l, so it largely re-expresses the
   # observation and can even carry the opposite sign.
-  m_adj  <- glm(cam_y ~ Ps + O_l,              family = binomial, data = d)
-  m_site <- glm(cam_y ~ Ps + O_l + focal_site, family = binomial, data = d)
+  # O_l is carried only where it varies. Inside a single category every link
+  # shares it, and a constant term would be dropped from the fit anyway.
+  ol <- if (dplyr::n_distinct(d$O_l) > 1) " + O_l" else ""
+  m_adj  <- glm(as.formula(paste0("cam_y ~ Ps", ol)),
+                family = binomial, data = d)
+  m_site <- glm(as.formula(paste0("cam_y ~ Ps", ol, " + focal_site")),
+                family = binomial, data = d)
 
   est <- function(m) {
     co <- summary(m)$coefficients
@@ -1700,7 +1777,16 @@ cam_fit_one <- function(d, k, outcome = "camera") {
   d0 <- d; d0$Ps <- 0                       # at the average posterior
   d1 <- d; d1$Ps <- 1                       # one SD above it
 
-  tibble(OR_adj = a[1], lo_adj = a[2], hi_adj = a[3], p_adj = a[4],
+  # The coefficients everything else is built from: OR_adj = exp(b_Ps), its
+  # interval exp(b_Ps +- 1.96 se_Ps), and where Ps is the only predictor the
+  # two chances are plogis(b0) and plogis(b0 + b_Ps).
+  co <- summary(m_adj)$coefficients
+  has_Ps <- "Ps" %in% rownames(co)
+
+  tibble(b0     = unname(co["(Intercept)", 1]),
+         b_Ps   = if (has_Ps) unname(co["Ps", 1]) else NA_real_,
+         se_Ps  = if (has_Ps) unname(co["Ps", 2]) else NA_real_,
+         OR_adj = a[1], lo_adj = a[2], hi_adj = a[3], p_adj = a[4],
          OR_adj_site = b[1], p_adj_site = b[4],
          pr_avg = mean(predict(m_adj, d0, type = "response")),
          pr_1sd = mean(predict(m_adj, d1, type = "response")))
@@ -1969,6 +2055,281 @@ cat(sprintf("  records: %d of %d in the scope sample (%.1f%%), %d of %d assigned
             100 * main_row$confirmed_in_category / main_row$links_in_category,
             main_row$confirmed_in_category, main_assigned,
             100 * main_row$confirmed_in_category / main_assigned))
+
+# --- the same test inside the category --------------------------------------
+# The fit above uses the whole scope sample. This one uses only the links the
+# deterministic rule assigns to the category, which is what panel d of
+# fig:posterior_zoom shows. One run, the one the main text quotes. O_l is the
+# same for all of them, so cam_fit_one drops it and OR_adj is the plain
+# cam_y ~ Ps; see WHAT VARIES INSIDE ONE CATEGORY at the head of the section
+# for what is left to order the links.
+MAIN_SCOPE   <- main_row$scope
+MAIN_OUTCOME <- unname(SCOPE_OUTCOME[MAIN_SCOPE])
+MAIN_IN_TEST <- unname(SCOPE_IN_TEST[MAIN_SCOPE])
+
+cam_within_links <- results %>%
+  filter(run == MAIN_RUN, det_category == MAIN_CAT, .data[[MAIN_IN_TEST]])
+
+# P_avg and P_1sd are the two posteriors the chances are predicted at: the
+# sample mean, and one standard deviation above it. Ps is the only predictor
+# here, so each chance is a single fitted value and not an average over a mix.
+cam_within <- bind_cols(
+  tibble(run        = MAIN_RUN,
+         category   = MAIN_CAT,
+         n          = nrow(cam_within_links),              # assigned and watched
+         assigned   = main_assigned,                       # assigned, watched or not
+         records    = sum(as.integer(cam_within_links[[MAIN_OUTCOME]])),
+         distinct_P = n_distinct(round(cam_within_links[[MAIN_CAT]], 9)),
+         P_avg      = mean(cam_within_links[[MAIN_CAT]]),
+         sd_P       = sd(cam_within_links[[MAIN_CAT]]),
+         P_1sd      = P_avg + sd_P),
+  cam_fit_one(cam_within_links, MAIN_CAT, outcome = MAIN_OUTCOME))
+
+cat(sprintf("\n\nWITHIN THE CATEGORY: %s only, %s, n = %d of %d assigned\n",
+            MAIN_CAT, SCOPE_LABEL[MAIN_SCOPE], cam_within$n, cam_within$assigned))
+cam_within %>%
+  mutate(across(c(OR_adj, lo_adj, hi_adj, OR_adj_site), ~ round(.x, 2)),
+         across(c(p_adj, p_adj_site), ~ signif(.x, 2)),
+         across(c(sd_P, pr_avg, pr_1sd), ~ round(.x, 3))) %>%
+  print(width = Inf)
+
+# The odds ratio as the manuscript reports it, with the values it is built
+# from: the fitted coefficients, then the two posteriors and the two chances.
+cam_within_or <- cam_within %>%
+  transmute(run, n, records,
+            b0        = round(b0, 3),
+            b_Ps      = round(b_Ps, 3),
+            se_Ps     = round(se_Ps, 3),
+            OR_per_SD = sprintf("%.2f (%.2f to %.2f)", OR_adj, lo_adj, hi_adj),
+            p         = signif(p_adj, 2),
+            P_avg     = round(P_avg, 3),
+            P_1sd     = round(P_1sd, 3),
+            chance    = sprintf("%.1f%% -> %.1f%%", 100 * pr_avg, 100 * pr_1sd),
+            OR_site   = sprintf("%.2f", OR_adj_site),
+            p_site    = signif(p_adj_site, 2))
+print(cam_within_or, width = Inf)
+
+# --- the comparison in a boxplot ---------------------------------------
+# The regression asks whether the posterior moves the chance of a record. This
+# asks it the other way round, which is what the eye reads: the links a camera
+# caught against the ones it did not. Same links, same run.
+cam_box_d <- cam_within_links %>%
+  transmute(P   = .data[[MAIN_CAT]],
+            cam = factor(as.integer(.data[[MAIN_OUTCOME]]), levels = c(0, 1),
+                         labels = c("no record", "camera record")))
+
+# Shapiro-Wilk per group: is the posterior normal within a group? Per group,
+# since the question is the within-group shape, not the pooled one.
+cam_box_shapiro <- cam_box_d %>%
+  group_by(group = cam) %>%
+  group_modify(~ {
+    s <- shapiro.test(.x$P)
+    tibble(n = nrow(.x), W = round(unname(s$statistic), 4),
+           p = signif(s$p.value, 2))
+  }) %>%
+  ungroup()                                      # neither group is normal
+
+# Levene: do the two groups have the same spread? An ANOVA on the absolute
+# deviation from the group MEDIAN, which is car::leveneTest's default
+# (Brown-Forsythe) and the version that does not assume normality.
+cam_box_lev_d <- cam_box_d %>%
+  group_by(cam) %>%
+  mutate(absdev = abs(P - median(P))) %>%
+  ungroup()
+cam_box_lev_a <- anova(lm(absdev ~ cam, data = cam_box_lev_d))
+
+cam_box_levene <- tibble(
+  test = "Levene, median-centred (Brown-Forsythe)",
+  df1  = cam_box_lev_a$Df[1],
+  df2  = cam_box_lev_a$Df[2],
+  F    = round(cam_box_lev_a$`F value`[1], 3),
+  p    = signif(cam_box_lev_a$`Pr(>F)`[1], 2))   # the spreads differ
+
+# Normality fails by construction: the posterior takes a few dozen discrete
+# values, so ranks are what the groups can be compared with. Levene bears on
+# reading the result as a shift rather than as general dominance.
+cam_box_test <- wilcox.test(P ~ cam, data = cam_box_d, conf.int = TRUE)
+
+cam_box_tbl <- cam_box_d %>%
+  group_by(group = cam) %>%
+  summarise(n = n(), mean = mean(P), sd = sd(P), median = median(P),
+            q25 = quantile(P, 0.25), q75 = quantile(P, 0.75), .groups = "drop") %>%
+  mutate(across(c(mean, sd, median, q25, q75), ~ round(.x, 3)))
+
+# shift is Hodges-Lehmann: the median posterior difference, no record minus
+# camera record, so a positive value is the direction the odds ratio implies.
+cam_box_stat <- tibble(
+  test  = "Wilcoxon rank sum, two-sided",
+  W     = unname(cam_box_test$statistic),
+  p     = signif(cam_box_test$p.value, 2),
+  shift = round(unname(cam_box_test$estimate), 4),
+  lo    = round(cam_box_test$conf.int[1], 4),
+  hi    = round(cam_box_test$conf.int[2], 4))
+
+# The same gap in standard deviations: difference in means over the pooled
+# within-group SD. Reported beside the rank test, not in place of it.
+cam_box_effect <- cam_box_d %>%
+  group_by(cam) %>%
+  summarise(n = n(), m = mean(P), v = var(P), .groups = "drop") %>%
+  summarise(diff_mean = m[1] - m[2],
+            sd_pooled = sqrt(sum((n - 1) * v) / (sum(n) - 2)),
+            cohens_d  = diff_mean / sd_pooled) %>%
+  mutate(across(everything(), ~ round(.x, 4)))
+
+cat(sprintf("\n\nPOSTERIOR BY CAMERA OUTCOME: %s only, %s, n = %d\n",
+            MAIN_CAT, MAIN_RUN, nrow(cam_box_d)))
+print(cam_box_tbl, width = Inf)
+print(cam_box_shapiro, width = Inf)
+print(cam_box_levene, width = Inf)
+print(cam_box_stat, width = Inf)
+print(cam_box_effect, width = Inf)
+
+# Styled as panel c of the zoom figure. The two colours are the Box 2 key's own
+# split for this category: green where a camera found the link, purple where
+# none did.
+CAM_BOX_COLOUR <- c(
+  "no record"     = unname(DET_COLOUR[paste(MAIN_CAT, "— no evidence")]),
+  "camera record" = unname(DET_COLOUR[paste(MAIN_CAT, "— have evidence")]))
+stopifnot(!anyNA(CAM_BOX_COLOUR))
+
+# The bracket over the boxes carries the test; the notches are each median's
+# 95% interval, so notches that miss each other say the same thing by eye.
+cam_box_y   <- range(cam_box_d$P)
+cam_box_br  <- cam_box_y[2] + 0.07 * diff(cam_box_y)
+cam_box_lab <- sprintf("Wilcoxon test, p = %s",
+                       formatC(cam_box_stat$p, format = "g", digits = 2))
+
+fig_cam_box <- ggplot(cam_box_d, aes(cam, P)) +
+  geom_boxplot(aes(fill = cam, colour = cam), notch = TRUE, width = 0.5,
+               alpha = 0.75, linewidth = 0.5, staplewidth = 0.3,
+               outlier.shape = 21, outlier.size = 1.1, outlier.stroke = 0.3,
+               outlier.alpha = 0.45) +
+  # the mean, which is what the regression is fitted on
+  stat_summary(fun = mean, geom = "point", shape = 23, size = 2,
+               fill = "white", colour = "grey25", stroke = 0.4) +
+  annotate("segment", x = 1, xend = 2, y = cam_box_br, yend = cam_box_br,
+           colour = "grey40", linewidth = 0.3) +
+  annotate("segment", x = c(1, 2), xend = c(1, 2), yend = cam_box_br,
+           y = cam_box_br - 0.025 * diff(cam_box_y),
+           colour = "grey40", linewidth = 0.3) +
+  annotate("text", x = 1.5, y = cam_box_br + 0.02 * diff(cam_box_y),
+           label = cam_box_lab, size = 2.9, colour = "grey25", vjust = 0) +
+  scale_fill_manual(values = CAM_BOX_COLOUR) +
+  scale_colour_manual(values = CAM_BOX_COLOUR) +
+  scale_x_discrete(labels = function(x)
+    sprintf("%s\n(n = %d)", x, cam_box_tbl$n[match(x, cam_box_tbl$group)])) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.14))) +
+  labs(x = NULL, y = sprintf("P(%s)", MAIN_CAT)) +
+  si_base +
+  theme(axis.text          = element_text(size = 8),
+        axis.title         = element_text(size = 8))
+
+save_fig("camera_box", file.path(OUT_DIR, "fig_camera_box.pdf"), fig_cam_box,
+         width = 3.4, height = 3.2)
+save_fig("camera_box", file.path(OUT_DIR, "fig_camera_box.png"), fig_cam_box,
+         width = 3.4, height = 3.2, dpi = 300)
+if (interactive()) print(fig_cam_box)
+
+# --- the odds against the posterior -----------------------------------------
+# The sentence the main text quotes, drawn. Three things are on the panel:
+#   the line   the regression itself, exp(b0 + b_Ps Z) at every posterior, with
+#              its 95% band. On a log axis a constant multiplier per SD is a
+#              straight line, which is why it is straight.
+#   the circles the same links counted, with no model: five groups of about 130
+#              sorted by posterior, each circle the records divided by the
+#              non-records in its group, placed at the group's mean posterior.
+#              Grey bars are Wilson intervals on the proportion, so they take
+#              the links in a group to be independent, which they are not quite.
+#   the ticks  every link. Records along the top, the rest along the bottom.
+# The circles are the evidence; the line is what the manuscript claims.
+cam_odds_d <- cam_within_links %>%
+  transmute(P = .data[[MAIN_CAT]], cam_y = as.integer(.data[[MAIN_OUTCOME]])) %>%
+  mutate(Ps = (P - mean(P)) / sd(P))
+
+# refitted here so the panel is drawn from a model, not from rounded numbers;
+# the check keeps it the same model the table above reports
+cam_odds_fit <- glm(cam_y ~ Ps, family = binomial, data = cam_odds_d)
+stopifnot(all.equal(unname(coef(cam_odds_fit)),
+                    c(cam_within$b0, cam_within$b_Ps), tolerance = 1e-8))
+
+# Is the line straight, or is that an assumption doing the work? A squared term
+# answers it without any package: a large p means no curvature to report.
+cam_odds_check <- local({
+  m2 <- glm(cam_y ~ Ps + I(Ps^2), family = binomial, data = cam_odds_d)
+  a  <- anova(cam_odds_fit, m2, test = "LRT")
+  tibble(test = "quadratic term, likelihood ratio",
+         b_sq = round(unname(coef(m2)[3]), 3),
+         chisq = round(a[2, "Deviance"], 3), df = a[2, "Df"],
+         p = signif(a[2, "Pr(>Chi)"], 2),
+         AIC_line = round(AIC(cam_odds_fit), 2), AIC_curve = round(AIC(m2), 2))
+})
+
+# Wilson interval on a proportion, the one that behaves at small counts
+cam_wilson <- function(k, n, z = 1.96) {
+  c1 <- (k + z^2 / 2) / (n + z^2)
+  h  <- z / (n + z^2) * sqrt(k * (n - k) / n + z^2 / 4)
+  c(c1 - h, c1 + h)
+}
+
+CAM_ODDS_BINS <- 5                       # about 130 links each
+cam_odds_bins <- cam_odds_d %>%
+  mutate(bin = cut(P, unique(quantile(P, seq(0, 1, length.out = CAM_ODDS_BINS + 1))),
+                   include.lowest = TRUE)) %>%
+  group_by(bin) %>%
+  summarise(n = n(), records = sum(cam_y), P = mean(P), .groups = "drop") %>%
+  rowwise() %>%
+  mutate(odds    = records / (n - records),
+         odds_lo = cam_wilson(records, n)[1] / (1 - cam_wilson(records, n)[1]),
+         odds_hi = cam_wilson(records, n)[2] / (1 - cam_wilson(records, n)[2])) %>%
+  ungroup()
+stopifnot(all(cam_odds_bins$records > 0))      # or the odds are zero and unplottable
+
+cat(sprintf("\n\nODDS OF A CAMERA RECORD AGAINST %s POSTERIOR\n", toupper(MAIN_CAT)))
+print(cam_odds_bins %>% mutate(across(where(is.double), ~ round(.x, 4))), width = Inf)
+print(cam_odds_check, width = Inf)
+
+# the line and its band, on the odds scale
+cam_odds_grid <- tibble(P = seq(min(cam_odds_d$P), max(cam_odds_d$P),
+                                length.out = 300)) %>%
+  mutate(Ps = (P - mean(cam_odds_d$P)) / sd(cam_odds_d$P))
+cam_odds_pr <- predict(cam_odds_fit, cam_odds_grid, se.fit = TRUE)
+cam_odds_grid <- cam_odds_grid %>%
+  mutate(odds = exp(cam_odds_pr$fit),
+         lo   = exp(cam_odds_pr$fit - 1.96 * cam_odds_pr$se.fit),
+         hi   = exp(cam_odds_pr$fit + 1.96 * cam_odds_pr$se.fit))
+
+fig_cam_odds <- ggplot() +
+  geom_ribbon(data = cam_odds_grid, aes(P, ymin = lo, ymax = hi),
+              fill = CAM_BOX_COLOUR[["no record"]], alpha = 0.13) +
+  geom_line(data = cam_odds_grid, aes(P, odds),
+            colour = CAM_BOX_COLOUR[["no record"]], linewidth = 0.7) +
+  geom_linerange(data = cam_odds_bins, aes(P, ymin = odds_lo, ymax = odds_hi),
+                 colour = "grey45", linewidth = 0.35) +
+  geom_point(data = cam_odds_bins, aes(P, odds), shape = 21, size = 2.1,
+             fill = "white", colour = "grey20", stroke = 0.5) +
+  geom_rug(data = filter(cam_odds_d, cam_y == 1), aes(x = P), sides = "t",
+           length = unit(4, "pt"), colour = CAM_BOX_COLOUR[["camera record"]],
+           alpha = 0.6, linewidth = 0.3) +
+  geom_rug(data = filter(cam_odds_d, cam_y == 0), aes(x = P), sides = "b",
+           length = unit(4, "pt"), colour = CAM_BOX_COLOUR[["no record"]],
+           alpha = 0.25, linewidth = 0.3) +
+  scale_y_log10(breaks = c(0.05, 0.1, 0.2, 0.4),
+                labels = c("0.05", "0.10", "0.20", "0.40")) +
+  # the manuscript quotes the effect per SD, so the SDs are on the panel
+  scale_x_continuous(sec.axis = sec_axis(~ (. - mean(cam_odds_d$P)) / sd(cam_odds_d$P),
+                                         name = "Standard deviations",
+                                         breaks = -2:1)) +
+  labs(x = sprintf("P(%s)", MAIN_CAT),
+       y = "Odds of a camera record (log scale)") +
+  si_base +
+  theme(axis.text  = element_text(size = 8),
+        axis.title = element_text(size = 8))
+
+save_fig("camera_odds", file.path(OUT_DIR, "fig_camera_odds.pdf"), fig_cam_odds,
+         width = 3.9, height = 3.2)
+save_fig("camera_odds", file.path(OUT_DIR, "fig_camera_odds.png"), fig_cam_odds,
+         width = 3.9, height = 3.2, dpi = 300)
+if (interactive()) print(fig_cam_odds)
 
 cam_report
 write_csv(cam_report_out, file.path(OUT_DIR, "camera_validation_by_category.csv"))
@@ -2560,19 +2921,6 @@ cat(sprintf("\n  written: %s  (%d links, %d %s, %d of those camera-recorded, at 
             FIG_CATEGORY,
             sum(fig_row_links$cam & fig_row_links$det_category == FIG_CATEGORY),
             SCOPE_LABEL[VALIDATION_SCOPE[FIG_CATEGORY]]))
-
-# the Box 2 key: phantom and possibly forbidden split by camera evidence
-DET_COLOUR <- c(
-  "recurrent"                          = "#C05030",
-  "locally unique"                     = "#B0C4DE",
-  "possibly missing"                   = "#DBA040",
-  "phantom — have evidence"            = "#76C7C0",
-  "phantom — no evidence"              = "#D5C8F0",
-  "model-elusive"                      = "#8A3050",
-  "weakly-supported"                   = "#E8A8B8",
-  "locally absent"                     = "#F9C8B0",
-  "possibly forbidden — have evidence" = "#1F7E72",
-  "possibly forbidden — no evidence"   = "#5E3DA0")
 
 # shared by panels a and d: no species names, small type
 # (axis.text.x and .y named, since make_map sets both and would win over axis.text)
