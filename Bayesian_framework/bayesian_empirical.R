@@ -1754,6 +1754,11 @@ cam_fit_one <- function(d, k, outcome = "camera") {
   m_site <- glm(as.formula(paste0("cam_y ~ Ps", ol, " + focal_site")),
                 family = binomial, data = d)
 
+  # The odds ratio the manuscript quotes and its test, in one place.
+  # summary.glm's four columns are Estimate, Std. Error, z value, Pr(>|z|), so
+  # exp(Estimate) IS the "multiplies the odds by" figure, and the p returned
+  # here IS the Wald test on that coefficient. Binomial fixes the dispersion at
+  # 1, so it is a z test and not a likelihood ratio.
   est <- function(m) {
     co <- summary(m)$coefficients
     if (!"Ps" %in% rownames(co)) return(rep(NA_real_, 4))
@@ -2093,8 +2098,16 @@ cam_within %>%
          across(c(sd_P, pr_avg, pr_1sd), ~ round(.x, 3))) %>%
   print(width = Inf)
 
-# The odds ratio as the manuscript reports it, with the values it is built
-# from: the fitted coefficients, then the two posteriors and the two chances.
+# THE MAIN-TEXT SENTENCE, NUMBER BY NUMBER. This table is where it comes from.
+#   "Among the 638 links categorized as possibly forbidden, each standard
+#    deviation of possibly forbidden posterior multiplies the odds of a camera
+#    record by 0.72 (Wald test, p = 0.002)."
+#   638   = n          assigned the category AND watched by a camera
+#   0.72  = OR_per_SD  exp(b_Ps), fitted by cam_fit_one's est() above
+#   0.002 = p          the Wald z test on b_Ps, Pr(>|z|) from summary.glm
+# The sentence that follows it in the manuscript, the chance of a record at the
+# average posterior and one SD above it, is `chance`: pr_avg and pr_1sd, which
+# are probabilities from predict(type = "response"), not odds.
 cam_within_or <- cam_within %>%
   transmute(run, n, records,
             b0        = round(b0, 3),
@@ -2233,13 +2246,20 @@ if (interactive()) print(fig_cam_box)
 # --- the odds against the posterior -----------------------------------------
 # The sentence the main text quotes, drawn. Three things are on the panel:
 #   the line   the regression itself, exp(b0 + b_Ps Z) at every posterior, with
-#              its 95% band. On a log axis a constant multiplier per SD is a
-#              straight line, which is why it is straight.
+#              its 95% band. Its slope is b_Ps, the change in LOG odds per one
+#              standard deviation of posterior, which here is -0.334. Undo the
+#              log and that slope is the number the manuscript quotes:
+#              exp(-0.334) = 0.72, the factor the odds are multiplied by for
+#              every SD of posterior gained. A slope is constant, so that
+#              factor is the same everywhere along the line: the drop from the
+#              lowest posterior to the highest is the same 0.72 applied again
+#              and again, not a steeper fall at one end. That is why the axis
+#              is logarithmic and why the line is straight; on a plain odds or
+#              percentage axis the same model curves.
 #   the circles the same links counted, with no model: five groups of about 130
 #              sorted by posterior, each circle the records divided by the
 #              non-records in its group, placed at the group's mean posterior.
-#              Grey bars are Wilson intervals on the proportion, so they take
-#              the links in a group to be independent, which they are not quite.
+#              Grey bars are one standard error either side of that circle.
 #   the ticks  every link. Records along the top, the rest along the bottom.
 # The circles are the evidence; the line is what the manuscript claims.
 cam_odds_d <- cam_within_links %>%
@@ -2264,24 +2284,26 @@ cam_odds_check <- local({
          AIC_line = round(AIC(cam_odds_fit), 2), AIC_curve = round(AIC(m2), 2))
 })
 
-# Wilson interval on a proportion, the one that behaves at small counts
-cam_wilson <- function(k, n, z = 1.96) {
-  c1 <- (k + z^2 / 2) / (n + z^2)
-  h  <- z / (n + z^2) * sqrt(k * (n - k) / n + z^2 / 4)
-  c(c1 - h, c1 + h)
-}
-
 CAM_ODDS_BINS <- 5                       # about 130 links each
+# The bar is one standard error either side, on the scale the panel is drawn
+# on. The standard error of a log odds is sqrt(1/records + 1/non-records), and
+# the bar is the odds times exp(+- z se), so z = 1 draws the standard error
+# itself. Set CAM_ODDS_Z to 1.96 for a 95% interval: the bar's half-length in
+# log odds is z se, so that bar is 1.96 times this one.
+# The standard DEVIATION cannot be drawn here. The values in a group are 0s and
+# 1s, so their sd is sqrt(p(1-p)), which is 0.28 to 0.40 in these groups and
+# puts the lower end at a negative probability, which has no odds. The standard
+# error is that sd divided by sqrt(group size).
+CAM_ODDS_Z <- 1
 cam_odds_bins <- cam_odds_d %>%
   mutate(bin = cut(P, unique(quantile(P, seq(0, 1, length.out = CAM_ODDS_BINS + 1))),
                    include.lowest = TRUE)) %>%
   group_by(bin) %>%
   summarise(n = n(), records = sum(cam_y), P = mean(P), .groups = "drop") %>%
-  rowwise() %>%
   mutate(odds    = records / (n - records),
-         odds_lo = cam_wilson(records, n)[1] / (1 - cam_wilson(records, n)[1]),
-         odds_hi = cam_wilson(records, n)[2] / (1 - cam_wilson(records, n)[2])) %>%
-  ungroup()
+         se_log  = sqrt(1 / records + 1 / (n - records)),
+         odds_lo = odds * exp(-CAM_ODDS_Z * se_log),
+         odds_hi = odds * exp( CAM_ODDS_Z * se_log))
 stopifnot(all(cam_odds_bins$records > 0))      # or the odds are zero and unplottable
 
 cat(sprintf("\n\nODDS OF A CAMERA RECORD AGAINST %s POSTERIOR\n", toupper(MAIN_CAT)))
@@ -2320,10 +2342,13 @@ fig_cam_odds <- ggplot() +
                                          name = "Standard deviations",
                                          breaks = -2:1)) +
   labs(x = sprintf("P(%s)", MAIN_CAT),
-       y = "Odds of a camera record (log scale)") +
+       y = "Log(odds of a camera record)") +
   si_base +
-  theme(axis.text  = element_text(size = 8),
-        axis.title = element_text(size = 8))
+  # a closed frame, so the two top axes do not read as a half-open box
+  theme(axis.line    = element_blank(),
+        panel.border = element_rect(colour = "grey40", fill = NA, linewidth = 0.3),
+        axis.text    = element_text(size = 8),
+        axis.title   = element_text(size = 8))
 
 save_fig("camera_odds", file.path(OUT_DIR, "fig_camera_odds.pdf"), fig_cam_odds,
          width = 3.9, height = 3.2)
